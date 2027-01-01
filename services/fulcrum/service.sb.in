@@ -1,0 +1,38 @@
+;; service.sb: macOS sandbox profile for an Electrum-type service beside the node (here Fulcrum),
+;; applied by fulcrum-guarded. The service gets the least it needs:
+;;   files    nothing under /Volumes or the home folders except its own data folder (read + write);
+;;            no write anywhere else; of the config tree only its own folder (read)
+;;   programs it cannot fork or start any other program
+;;   network  it can CONNECT only to the node's RPC port on this machine (and the node's block-hash
+;;            feed, for a service built with ZMQ): no other local service, no other host.
+;;            Listening cannot be held to the loopback address by this sandbox, so that rests on
+;;            the service's own bind setting and on a listener check
+;; Parameters: DATADIR, MOUNT (the volume's mount point), PROGRAM (the one executable, real path),
+;;             ETCDIR (its config folder, read only), BLOCKS and COREDIR (Bitcoin Core's blocks folder
+;;             and its parent, for a service that reads block files directly; Fulcrum does not, so
+;;             fulcrum-guarded passes /var/empty/none for both)
+;; The LAST matching rule wins.
+(version 1)
+(allow default)
+
+(deny process-fork)
+(deny process-exec*)
+(allow process-exec* (literal (param "PROGRAM")))
+
+(deny file-read* file-write*
+      (subpath "/Volumes")
+      (subpath "/Users")
+      (subpath "/System/Volumes/Data/Volumes")
+      (subpath "/System/Volumes/Data/Users")
+      (subpath "/Network")
+      (subpath "/usr/local/etc"))
+(deny file-write*)
+(allow file-write* (literal "/dev/null"))
+(allow file-read-metadata (literal "/Volumes") (literal (param "MOUNT")) (literal (param "COREDIR")))
+(allow file-read* (subpath (param "ETCDIR")))
+(allow file-read* (subpath (param "BLOCKS")))
+(allow file-read* file-write* (subpath (param "DATADIR")))
+
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:@RPC_PORT@"))
+@IF_ZMQ@ (allow network-outbound (remote ip "localhost:@ZMQ_HASHBLOCK_PORT@"))

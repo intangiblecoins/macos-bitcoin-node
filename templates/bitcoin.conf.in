@@ -1,0 +1,63 @@
+# bitcoin.conf: guarded Bitcoin Core on macOS (written for Core @CORE_VERSION@)
+# Installed root-owned at @ETC@/bitcoin.conf, so the service account
+# (@CORE_ACCOUNT@) can read it but cannot change it. The data directory is passed by the wrapper
+# (bitcoind-guarded), because the volume's mount point can change after an unclean shutdown
+# Check every option name against `bitcoind -help -help-debug` of the version you install
+chain=main
+
+# --- P2P: outbound only, no inbound, plain IPv4 ---
+# Nobody can open a connection to this node; it dials public peers itself
+listen=0
+listenonion=0
+discover=0
+natpmp=0
+onlynet=ipv4
+i2pacceptincoming=0
+peerbloomfilters=0
+peerblockfilters=0
+# Cap on serving old blocks to peers (recent blocks and transaction relay are not limited by it)
+maxuploadtarget=@MAX_UPLOAD_TARGET@
+logips=0
+
+# --- No wallet, no keys ---
+disablewallet=1
+
+# --- RPC and REST: loopback only ---
+server=1
+rest=1
+rpcbind=127.0.0.1
+rpcallowip=127.0.0.1
+rpcport=@RPC_PORT@
+rpcthreads=@RPC_THREADS@
+rpcworkqueue=@RPC_WORK_QUEUE@
+rpcservertimeout=@RPC_SERVER_TIMEOUT@
+# Core 32's own HTTP server accepts at most this many connected clients (default 16) and leaves any
+# further connection waiting, unanswered and unlogged, until a slot frees or an idle one times out
+# (rpcservertimeout). Clients that keep their connections open use the slots up: see docs/LESSONS.md
+rpcmaxconnections=@RPC_MAX_CONNECTIONS@
+# The login `@RPC_USER@` (its rpcauth line is in the included file) may call only the
+# read-only methods below. The cookie login, readable only by @CORE_ACCOUNT@, stays unrestricted
+rpcwhitelistdefault=0
+rpcwhitelist=@RPC_USER@:@RPC_WHITELIST@
+@IF_FULCRUM@ # Fulcrum (the Electrum server, account @FULCRUM_ACCOUNT@): what it calls to sync and to answer queries
+@IF_FULCRUM@ rpcwhitelist=@FULCRUM_RPC_USER@:@FULCRUM_RPC_WHITELIST@
+includeconf=@ETC@/rpcauth.conf
+
+@IF_ZMQ@ # --- ZMQ: loopback only ---
+@IF_ZMQ@ zmqpubrawblock=tcp://127.0.0.1:@ZMQ_RAWBLOCK_PORT@
+@IF_ZMQ@ zmqpubrawtx=tcp://127.0.0.1:@ZMQ_RAWTX_PORT@
+@IF_ZMQ@ zmqpubhashblock=tcp://127.0.0.1:@ZMQ_HASHBLOCK_PORT@
+@IF_ZMQ@ zmqpubrawtxhwm=100000
+@IF_ZMQ@ 
+# --- Indexes ---
+@IF_TXINDEX@ txindex=1
+
+# --- Resources ---
+dbcache=@DBCACHE_MB@
+
+# --- Logging: to stdout only; the wrapper writes it to @CORE_LOGDIR@/bitcoind.log ---
+printtoconsole=1
+nodebuglogfile=1
+
+# --- Extra lines from the EXTRA_CONF setting (mempool policy and the like) ---
+@EXTRA_CONF@

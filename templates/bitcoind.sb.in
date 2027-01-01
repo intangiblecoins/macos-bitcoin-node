@@ -1,0 +1,39 @@
+;; bitcoind.sb: macOS sandbox profile for Bitcoin Core (applied by bitcoind-guarded)
+;;
+;; Why: on macOS a background service that keeps its data on an external volume needs Full Disk
+;; Access (a service cannot be granted one folder). This profile takes back more than that grant gave:
+;;   files    nothing under /Volumes or the home folders except the node's own data folder;
+;;            no writes anywhere except that folder
+;;   programs it cannot start any other program or fork
+;;   network  it cannot CONNECT to this machine itself (loopback or the machine's own LAN address,
+;;            any port) nor to a local socket under /tmp. Many local services (databases above all)
+;;            trust every local connection, so without this a compromised node could read and write
+;;            them. Peers elsewhere are unaffected, and so are the node's own loopback listeners
+;;            (those are inbound).
+;;            Listening is unchanged. A loopback-only listen rule does NOT work: the sandbox counts
+;;            a listener on every address as "localhost", so loopback-only listening rests on
+;;            bitcoin.conf (listen=0, rpcbind and zmq on 127.0.0.1) and on the listener check in
+;;            check_node.py
+;;
+;; Parameters (passed with sandbox-exec -D): DATADIR, MOUNT (the volume's mount point), BITCOIND
+;; In this language the LAST matching rule wins.
+(version 1)
+(allow default)
+
+(deny process-fork)
+(deny process-exec*)
+(allow process-exec* (literal (param "BITCOIND")))
+
+(deny file-read* file-write*
+      (subpath "/Volumes")
+      (subpath "/Users")
+      (subpath "/System/Volumes/Data/Volumes")
+      (subpath "/System/Volumes/Data/Users")
+      (subpath "/Network"))
+(deny file-write*)
+(allow file-write* (literal "/dev/null"))
+(allow file-read-metadata (literal "/Volumes") (literal (param "MOUNT")))
+(allow file-read* file-write* (subpath (param "DATADIR")))
+
+(deny network-outbound (remote ip "localhost:*"))
+(deny network-outbound (subpath "/private/tmp") (subpath "/tmp"))

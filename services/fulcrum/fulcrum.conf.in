@@ -1,0 +1,19 @@
+# Fulcrum: query-only Electrum server beside the node (installed by install_fulcrum.sh)
+# The data folder is given on the command line by fulcrum-guarded (-D), not here
+bitcoind = 127.0.0.1:@RPC_PORT@
+rpcuser = @FULCRUM_RPC_USER@
+rpcpassword = @RPCPASSWORD@
+# Loopback only, in a port range of its own (check_node.py --fulcrum checks these stay on 127.0.0.1)
+tcp = 127.0.0.1:@FULCRUM_TCP_PORT@
+admin = 127.0.0.1:@FULCRUM_ADMIN_PORT@
+stats = 127.0.0.1:@FULCRUM_STATS_PORT@
+# No public peer discovery, no announcements: its only outbound connection is the node
+peering = false
+announce = false
+# Query limits at their maximum: on 2.1.4 a history over max_history comes back as [] with no error
+max_history = 25000000
+max_buffer = 100000000
+bitcoind_clients = @FULCRUM_BITCOIND_CLIENTS@
+# Memory for the database cache: more makes a first sync much faster, lower it once that is done
+db_mem = @FULCRUM_DB_MEM_MB@
+db_max_open_files = -1

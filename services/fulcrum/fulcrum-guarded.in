@@ -1,0 +1,55 @@
+#!/bin/bash
+# fulcrum-guarded: start Fulcrum only when it is safe to
+# Run by the LaunchDaemon @FULCRUM_LABEL@ as the service account @FULCRUM_ACCOUNT@
+#
+# It refuses to start unless the data volume is mounted (found by volume UUID) and the service's data
+# folder there carries its SERVICE_DATA marker, so an unmounted volume can never make the service build
+# its index on the boot disk. The service runs inside the sandbox profile service.sb: its own data
+# folder, the node's RPC port, nothing else.
+set -u
+SERVICE="fulcrum"
+VOLUME_UUID="@VOLUME_UUID@"
+PREFIX="@FULCRUM_PREFIX@"
+ETC="@FULCRUM_ETC@"
+LOGDIR="@FULCRUM_LOGDIR@"
+LOG="$LOGDIR/$SERVICE.log"
+WAIT_SECS=600
+
+umask 022   # the log is world-readable on purpose (it holds no secret); data and config folders have their own modes
+if [ -f "$LOG" ] && [ "$(stat -f %z "$LOG" 2>/dev/null || echo 0)" -gt 268435456 ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+exec >>"$LOG" 2>&1 || exit 73
+say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) fulcrum-guarded: $*"; }
+
+if [ "$(id -u)" = "0" ]; then say "refusing to run as root"; exit 78; fi
+
+mount_point=""
+waited=0
+while :; do
+  mount_point="$(/usr/sbin/diskutil info -plist "$VOLUME_UUID" 2>/dev/null | /usr/bin/plutil -extract MountPoint raw - 2>/dev/null)"
+  if [ -n "$mount_point" ] && [ -d "$mount_point" ]; then break; fi
+  if [ "$waited" -ge "$WAIT_SECS" ]; then say "volume $VOLUME_UUID is not mounted after ${WAIT_SECS}s, not starting"; exit 75; fi
+  sleep 15; waited=$((waited + 15))
+done
+
+DATADIR="$mount_point/@FULCRUM_DATADIR_NAME@"
+if [ ! -e "$DATADIR/SERVICE_DATA" ]; then
+  say "missing $DATADIR/SERVICE_DATA (wrong volume, or macOS is blocking this service from it), not starting"
+  exit 78
+fi
+if [ ! -w "$DATADIR" ]; then say "cannot write $DATADIR, not starting"; exit 77; fi
+
+COREDIR="/var/empty/none"
+BLOCKS="/var/empty/none"
+PROGRAM="$PREFIX/fulcrum/bin/Fulcrum"
+# -D on the command line overrides any datadir in the config file, so a changed mount point works
+set -- -D "$DATADIR/db" "$ETC/fulcrum.conf"
+
+if [ ! -f "$PREFIX/service.sb" ]; then say "$PREFIX/service.sb is absent, not starting"; exit 78; fi
+say "starting $PROGRAM inside the sandbox, data $DATADIR"
+say "program sha256 $(/usr/bin/shasum -a 256 "$PROGRAM" | /usr/bin/awk '{print $1}'), arguments: $*"
+exec /usr/bin/sandbox-exec -f "$PREFIX/service.sb" \
+  -D "DATADIR=$DATADIR" -D "MOUNT=$mount_point" -D "PROGRAM=$PROGRAM" -D "ETCDIR=$ETC" \
+  -D "BLOCKS=$BLOCKS" -D "COREDIR=$COREDIR" \
+  "$PROGRAM" "$@"

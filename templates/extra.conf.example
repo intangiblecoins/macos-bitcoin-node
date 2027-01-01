@@ -1,0 +1,10 @@
+# Extra bitcoin.conf lines, appended as they are when EXTRA_CONF names this file.
+# Everything here is your own policy choice. With no extra file the node runs on Bitcoin Core's
+# defaults. The lines below are examples, not recommendations.
+#minrelaytxfee=0.00001
+#incrementalrelayfee=0.00001
+#datacarrier=1
+#permitbaremultisig=1
+#mempoolexpiry=336
+#maxmempool=300
+#persistmempool=1

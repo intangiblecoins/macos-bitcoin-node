@@ -1,0 +1,96 @@
+# node.conf.sh: the one settings file. Copy this to node.conf.sh and edit it.
+# Every script sources it through lib/common.sh. It is plain bash: KEY="value", no spaces around "=".
+# $USER_HOME is the home folder of the person running the script, also under sudo.
+
+# --- The data volume -------------------------------------------------------------------------
+# The volume is found by its UUID, never by its name or mount point, so a changed mount point
+# (macOS can mount "Name 1" after an unclean shutdown) changes nothing.
+#   diskutil info -plist "/Volumes/<your volume>" | plutil -extract VolumeUUID raw -
+VOLUME_UUID="REPLACE-WITH-VOLUME-UUID"
+# The node's data folder, directly under the volume's mount point
+DATADIR_NAME="bitcoin-core"
+# How the data folder gets its chain:
+#   copy      the folder is filled from another node's cleanly stopped data by seed_datadir.py and
+#             sealed with a SEEDED marker. The node refuses to start on anything else.
+#   download  the folder starts empty (marker PREPARED) and the node downloads the chain itself.
+SEED_MODE="copy"
+# copy mode only: what must exist before a start. Drop blocks/xor.dat if the source node ran a
+# release older than 28.0. Add indexes/txindex/CURRENT yourself only if you want it enforced.
+SEED_REQUIRED_FILES="SEEDED chainstate/CURRENT blocks/index/CURRENT blocks/xor.dat"
+
+# --- launchd ---------------------------------------------------------------------------------
+# Labels become <prefix>.bitcoind and <prefix>.fulcrum; logs go to <LOG_ROOT>/<label>/
+LABEL_PREFIX="org.bitcoin-node"
+LOG_ROOT="/Library/Logs"
+
+# --- Bitcoin Core ----------------------------------------------------------------------------
+# Download the release yourself and verify SHA256SUMS.asc against builder keys you trust
+# (https://bitcoincore.org/en/download/). Then copy the tarball's line from SHA256SUMS here.
+# install.sh checks the hash again and checks Apple's code signature on both programs.
+CORE_VERSION="REPLACE-WITH-CORE-VERSION"
+CORE_TARBALL="$USER_HOME/Downloads/bitcoin-REPLACE-WITH-CORE-VERSION-arm64-apple-darwin.tar.gz"
+CORE_TARBALL_SHA256="REPLACE-WITH-TARBALL-SHA256"
+# Team identifier of the release's Developer ID signature (Bitcoin Core Code Signing Association).
+# Check it yourself: codesign -dv --verbose=2 <unpacked>/bin/bitcoind
+CORE_SIGNING_TEAM="YZC7WH3MRU"
+# Hidden service account (no shell, no home, no password). The id must be free for user and group.
+CORE_ACCOUNT="_bitcoind"
+CORE_ACCOUNT_ID=470
+# Where the programs and the root-owned config go
+PREFIX="/usr/local/bitcoin-core"
+ETC="/usr/local/etc/bitcoin-core"
+# The first start refuses while any other bitcoind runs on this Mac, and check_node.py reports one
+# as a problem. Set 1 only if a second node runs here on purpose (its own account, folder and ports).
+ALLOW_OTHER_BITCOIND=0
+
+# --- RPC and REST (loopback only) ------------------------------------------------------------
+RPC_PORT=8332
+# The login your own software uses. It may call only the methods listed (HTTP 403 otherwise).
+# The cookie login, readable only by the service account, stays unrestricted.
+RPC_USER="reader"
+RPC_WHITELIST="getbestblockhash,getblock,getblockchaininfo,getblockcount,getblockhash,getblockheader,getblockstats,getchaintips,getchaintxstats,getdeploymentinfo,getindexinfo,getrawtransaction,gettxout,gettxoutsetinfo,gettxspendingprevout,scantxoutset,decoderawtransaction,decodescript,validateaddress,deriveaddresses,getdescriptorinfo,getmempoolinfo,getrawmempool,getmempoolentry,getmempoolancestors,getmempooldescendants,testmempoolaccept,estimatesmartfee,getnetworkinfo,getpeerinfo,getconnectioncount,getnettotals,getmemoryinfo,getrpcinfo,uptime,help"
+RPC_THREADS=16
+RPC_WORK_QUEUE=128
+RPC_SERVER_TIMEOUT=120
+# Keep this well above the number of clients you hold open. See docs/LESSONS.md.
+RPC_MAX_CONNECTIONS=128
+# Where make_rpc_login.sh keeps the password (mode 600) and the salted rpcauth line
+LOGIN_DIR="$USER_HOME/.config/bitcoin-node"
+
+# --- ZMQ (loopback only) ---------------------------------------------------------------------
+ZMQ_ENABLE=1
+ZMQ_RAWBLOCK_PORT=28332
+ZMQ_RAWTX_PORT=28333
+ZMQ_HASHBLOCK_PORT=28334
+
+# --- Node shape ------------------------------------------------------------------------------
+TXINDEX=1
+DBCACHE_MB=2048
+# Cap on serving old blocks to peers (recent blocks and transaction relay are not limited by it)
+MAX_UPLOAD_TARGET="1000M"
+# Optional: a file of extra bitcoin.conf lines (mempool policy and the like), appended as they are.
+# See templates/extra.conf.example. Leave empty for Bitcoin Core's defaults.
+EXTRA_CONF=""
+
+# --- Optional: Fulcrum, an Electrum server beside the node (services/fulcrum/) ---------------
+FULCRUM_ENABLE=0
+FULCRUM_ACCOUNT="_fulcrum"
+FULCRUM_ACCOUNT_ID=471
+FULCRUM_PREFIX="/usr/local/node-services"
+FULCRUM_ETC="/usr/local/etc/node-services/fulcrum"
+# A folder you prepared that holds bin/Fulcrum (and Frameworks/ if your build needs one)
+FULCRUM_STAGE="$USER_HOME/src/fulcrum/stage"
+# shasum -a 256 <stage>/bin/Fulcrum, recorded when you built or verified it
+FULCRUM_SHA256="REPLACE-WITH-FULCRUM-SHA256"
+# Its data folder, directly under the volume's mount point
+FULCRUM_DATADIR_NAME="fulcrum"
+FULCRUM_RPC_USER="fulcrum"
+# What Fulcrum calls to sync and to answer queries. "help" is its login probe. No broadcast:
+# add sendrawtransaction yourself if your wallets should broadcast through it.
+FULCRUM_RPC_WHITELIST="help,uptime,getnetworkinfo,getblockchaininfo,getblockhash,getblock,getrawtransaction,getrawmempool,getzmqnotifications,estimatesmartfee,getblockheader,getmempoolinfo,validateaddress"
+FULCRUM_TCP_PORT=50001
+FULCRUM_ADMIN_PORT=50002
+FULCRUM_STATS_PORT=50003
+# Memory for its database cache in MB. A first sync is much faster with more (8192); lower it after.
+FULCRUM_DB_MEM_MB=2048
+FULCRUM_BITCOIND_CLIENTS=3

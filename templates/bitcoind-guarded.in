@@ -1,0 +1,64 @@
+#!/bin/bash
+# bitcoind-guarded: start Bitcoin Core only when it is safe to
+# Run by the LaunchDaemon @CORE_LABEL@ as the service account @CORE_ACCOUNT@
+#
+# It refuses to start unless
+#   1. the data volume is mounted (found by volume UUID, so a changed mount point works too), and
+#   2. the data directory carries its markers (@REQUIRED_FILES@),
+#      so an empty or wrong folder can never begin a download of the chain by accident, and
+#   3. the sandbox profile is installed, or the NO_SANDBOX marker says its absence is deliberate
+# While @ETC@/OFFLINE exists, the node starts with its network switched off
+set -u
+VOLUME_UUID="@VOLUME_UUID@"
+PREFIX="@PREFIX@"
+ETC="@ETC@"
+LOGDIR="@CORE_LOGDIR@"
+LOG="$LOGDIR/bitcoind.log"
+WAIT_SECS=600
+
+umask 022
+if [ -f "$LOG" ] && [ "$(stat -f %z "$LOG" 2>/dev/null || echo 0)" -gt 268435456 ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+exec >>"$LOG" 2>&1 || exit 73
+say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) bitcoind-guarded: $*"; }
+
+if [ "$(id -u)" = "0" ]; then say "refusing to run as root"; exit 78; fi
+
+mount_point=""
+waited=0
+while :; do
+  mount_point="$(/usr/sbin/diskutil info -plist "$VOLUME_UUID" 2>/dev/null | /usr/bin/plutil -extract MountPoint raw - 2>/dev/null)"
+  if [ -n "$mount_point" ] && [ -d "$mount_point" ]; then break; fi
+  if [ "$waited" -ge "$WAIT_SECS" ]; then say "volume $VOLUME_UUID is not mounted after ${WAIT_SECS}s, not starting"; exit 75; fi
+  sleep 15; waited=$((waited + 15))
+done
+
+DATADIR="$mount_point/@DATADIR_NAME@"
+# Tell "cannot look inside" apart from "not prepared": a file-permission or macOS privacy block
+# would otherwise read as a missing marker
+if ! /bin/ls "$DATADIR" >/dev/null 2>&1; then
+  say "cannot list $DATADIR (missing, wrong owner, or macOS is blocking this service from the volume), not starting"
+  exit 77
+fi
+for need in @REQUIRED_FILES@; do
+  if [ ! -e "$DATADIR/$need" ]; then say "missing $DATADIR/$need: the data directory is not prepared, not starting"; exit 78; fi
+done
+
+extra=()
+if [ -e "$ETC/OFFLINE" ]; then extra+=("-networkactive=0"); say "OFFLINE marker present: starting with the network off"; fi
+# The sandbox profile names the one program allowed to run, by its real path (not the symlink)
+BITCOIND="$(cd "$PREFIX/current/bin" && pwd -P)/bitcoind"
+if [ -f "$ETC/bitcoind.sb" ]; then
+  say "starting bitcoind inside the sandbox, datadir $DATADIR"
+  exec /usr/bin/sandbox-exec -f "$ETC/bitcoind.sb" -D "DATADIR=$DATADIR" -D "MOUNT=$mount_point" -D "BITCOIND=$BITCOIND" \
+    "$BITCOIND" -conf="$ETC/bitcoin.conf" -datadir="$DATADIR" ${extra[@]+"${extra[@]}"}
+fi
+# No profile: start only when that was asked for. A profile that went missing by accident must
+# not turn into an unsandboxed node without anyone noticing
+if [ ! -e "$ETC/NO_SANDBOX" ]; then
+  say "$ETC/bitcoind.sb is absent and there is no NO_SANDBOX marker, not starting"
+  exit 78
+fi
+say "starting bitcoind WITHOUT the sandbox (NO_SANDBOX marker present), datadir $DATADIR"
+exec "$BITCOIND" -conf="$ETC/bitcoin.conf" -datadir="$DATADIR" ${extra[@]+"${extra[@]}"}

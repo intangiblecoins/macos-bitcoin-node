@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchDaemon (goes in /Library/LaunchDaemons, installed by install_fulcrum.sh): runs as @FULCRUM_ACCOUNT@ -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>@FULCRUM_LABEL@</string>
+  <key>UserName</key><string>@FULCRUM_ACCOUNT@</string>
+  <key>GroupName</key><string>@FULCRUM_ACCOUNT@</string>
+  <key>ProgramArguments</key>
+  <array><string>@FULCRUM_PREFIX@/fulcrum-guarded</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>ExitTimeOut</key><integer>300</integer>
+  <!-- launchd's default soft limit is 256 open files; an index of thousands of files needs far more -->
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+  <key>HardResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+  <key>WorkingDirectory</key><string>/var/empty</string>
+</dict>
+</plist>
